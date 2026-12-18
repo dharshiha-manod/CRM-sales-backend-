@@ -1,0 +1,63 @@
+/* Order & shipment tracking dashboard (Trading). Uses the shared tokens from MasterDataPages.css. */
+.tot-sub { margin: .25rem 0 0; color: var(--text-faint); font-size: .85rem; }
+.tot-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.tot-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.15rem; margin-bottom: 1rem; box-shadow: 0 1px 2px rgba(16, 21, 31, .05); }
+.tot-card h3 { margin: 0 0 .75rem; font-size: .95rem; }
+.tot-empty { color: var(--text-faint); margin: .25rem 0; }
+.tot-block { display: block; color: var(--text-faint); }
+.tot-late { color: var(--red, #c0392b); }
+
+/* Bar lists */
+.tot-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.tot-bars li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 32px; align-items: center; gap: .6rem; font-size: .85rem; }
+.tot-bar-track { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.tot-bar-fill { display: block; height: 100%; border-radius: 99px; min-width: 2px; }
+.tot-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.tot-fill-blue { background: var(--accent-blue, #2f6fed); }
+.tot-fill-amber { background: var(--amber-strong, #d98e04); }
+.tot-fill-green { background: var(--green, #1f9d55); }
+.tot-fill-red { background: var(--red, #c0392b); }
+.tot-fill-muted { background: #9aa3b2; }
+
+/* Pills */
+.tot-pill { display: inline-block; padding: .15rem .55rem; border-radius: 99px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.tot-pill-blue { background: rgba(47, 111, 237, .12); color: var(--accent-blue, #2f6fed); }
+.tot-pill-amber { background: rgba(217, 142, 4, .14); color: var(--amber-strong, #b87500); }
+.tot-pill-green { background: rgba(31, 157, 85, .13); color: var(--green, #1f9d55); }
+.tot-pill-red { background: rgba(192, 57, 43, .13); color: var(--red, #c0392b); }
+.tot-pill-muted { background: rgba(154, 163, 178, .2); color: var(--text-faint); }
+
+/* Filters + table */
+.tot-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+.tot-filters h3 { margin: 0; margin-right: auto; }
+.tot-filters input[type='search'] { min-width: 260px; }
+.tot-click { cursor: pointer; }
+.tot-click:hover { background: rgba(16, 21, 31, .03); }
+.tot-caret { width: 1.2rem; color: var(--text-faint); }
+.tot-detail-row > td { background: rgba(16, 21, 31, .025); padding: 1rem 1.25rem; }
+
+/* Timeline */
+.tot-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; }
+.tot-timeline li { display: flex; gap: .55rem; min-width: 170px; max-width: 230px; }
+.tot-timeline li > div { display: grid; gap: .1rem; font-size: .82rem; }
+.tot-timeline small { color: var(--text-faint); }
+.tot-step-status { font-weight: 600; }
+.tot-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: .7rem; color: #fff; }
+.tot-timeline li.done .tot-dot { background: var(--green, #1f9d55); border-color: var(--green, #1f9d55); }
+.tot-timeline li.current .tot-dot { border-color: var(--amber-strong, #d98e04); box-shadow: 0 0 0 3px rgba(217, 142, 4, .2); }
+.tot-timeline li:not(.done):not(.current) { opacity: .6; }
+
+@media (max-width: 900px) {
+  .tot-grid-2 { grid-template-columns: 1fr; }
+  .tot-bars li { grid-template-columns: 90px minmax(0, 1fr) 28px; }
+}
+/* KPI cards are filters */
+.tot-page .kpi-card[data-clickable='true'] { cursor: pointer; }
+.tot-page .kpi-card[data-clickable='true']:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tot-filters h3 { margin-right: auto; }
+.tot-filters .quiet-button { order: 2; }
+/* Timeline stays inside the visible card even when the table is scrolled sideways */
+.tot-timeline-wrap { position: sticky; left: 0; width: min(100%, max(320px, calc(100vw - 420px))); }
+.tot-timeline li { min-width: 0; }
+.tot-timeline li > div { min-width: 0; }
+.tot-timeline strong, .tot-timeline small, .tot-step-status { overflow-wrap: anywhere; }

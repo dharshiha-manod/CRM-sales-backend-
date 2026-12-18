@@ -31,7 +31,10 @@ export const INDUSTRY_MODULES: Record<IndustryKey, ModuleDef[]> = {
     { id: 'trips', label: 'Delivery Trips', icon: '🚛' },
   ],
   trading: [
+     
+    { id: 'order-tracking', label: 'Order & Shipment Tracking', icon: '📍' },   // ← NEW
     { id: 'deal', label: 'Deal Management', icon: '◆' },
+  
     { id: 'supplier-vendor', label: 'Supplier / Vendor Management', icon: '◎' },
     { id: 'purchase-enquiry', label: 'Purchase Enquiry', icon: '✉' },
     { id: 'price-rate-list', label: 'Price List / Rate Management', icon: '₹' },
@@ -63,6 +66,7 @@ export const INDUSTRY_MODULES: Record<IndustryKey, ModuleDef[]> = {
        { id: 'invoices', label: 'GST Sales Invoices', icon: '🧾' },
     { id: 'credit-notes', label: 'GST Credit Notes', icon: '↩' },
     { id: 'returns-refunds', label: 'Returns & Refunds', icon: '⇄' },
+        { id: 'reports', label: 'Reports & Outstanding', icon: '▪' },
     { id: 'supplier-payments', label: 'Supplier Bills & Payments', icon: '₹' },
   ],
  

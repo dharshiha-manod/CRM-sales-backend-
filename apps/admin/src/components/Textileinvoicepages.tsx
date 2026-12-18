@@ -119,6 +119,14 @@ export function TextileInvoicesPage() {
       setTransportFor(null); setMessage('Transport details saved.'); await load();
     } catch (err) { setFormError(messageOf(err, 'Unable to save.')); }
   }
+    async function emailInvoice(inv: Invoice) {
+    setBusyId(inv.id); setError(''); setMessage('');
+    try {
+      const res = await api<{ data: { to: string } | null }>(`/textile/invoices/${inv.id}/send`, { method: 'POST', body: JSON.stringify({ industryTypeId: activeIndustryTypeId }) });
+      setMessage(`Invoice ${inv.invoice_number} emailed to ${res.data?.to ?? 'the client'}.`);
+    } catch (err) { setError(messageOf(err, 'Unable to email the invoice.')); }
+    finally { setBusyId(''); }
+  }
   async function cancel(inv: Invoice) {
     const reason = window.prompt(`Cancel invoice ${inv.invoice_number}? Enter the reason:`);
     if (!reason) return;

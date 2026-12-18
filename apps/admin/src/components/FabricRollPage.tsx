@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { TextileMasterPage, TextileModuleConfig, TextileRecord } from './TextileMasterPage';
 import { RollLedgerDialog } from './RollLedgerDialog';
+import { RollLabelButton } from './RollLabelButton';
 import './RollLedger.css';
 
 // Refreshes the roll list after a ledger change (damage / stock correction).
@@ -40,7 +41,7 @@ const config: TextileModuleConfig = {
   nameField: 'roll_number',
   statusOptions: ['In stock', 'Quarantine', 'Issued', 'Damaged', 'Sold'],
   registerReload: (reload) => { reloadRolls = reload; },
-  inlineActions: (r) => <RollLedgerButton roll={r} />,
+  inlineActions: (r) => <><RollLedgerButton roll={r} /><RollLabelButton roll={r} /></>,
   searchableKeys: ['roll_number', 'lot_number', 'fabric_type', 'supplier_name', 'warehouse_location'],
   fields: [
     { key: 'roll_number', label: 'Roll number', type: 'text', required: true, listColumn: true, readOnly: true, autoGenerate: 'FR' },

@@ -48,9 +48,6 @@ type Order = {
   created_at: string;
   notes?: string | null;
   visit_id?: string | null;
-  distributor_id?: string | null; // Textile only
-  distributor_code?: string | null;
-  distributor_name?: string | null;
   client_id?: string | null;
   textile_delivery_status?: string | null; // Textile distributor delivery
   textile_dispatched_at?: string | null; textile_delivered_at?: string | null; textile_received_by?: string | null; textile_delivery_note?: string | null;
@@ -327,7 +324,10 @@ export function OrdersPage() {
     setPaymentForm(emptyPaymentForm);
     setPaymentError(null);
     setPaymentMessage(null);
-    setOrderMeta(loadOrderMeta(order.id));
+    const meta = loadOrderMeta(order.id);
+    const backendDispatch = order.dispatch_status ?? 'pending';
+    const known = backendDispatch in dispatchLabels;
+    setOrderMeta(activeIndustry === 'trading' ? { ...meta, dispatchStatus: known ? backendDispatch : 'pending' } : known && backendDispatch !== 'pending' ? { ...meta, dispatchStatus: backendDispatch } : meta);
   }
    function quickRecordPayment(order: Order) {
     openOrder(order);
@@ -911,9 +911,10 @@ export function OrdersPage() {
                   {activeIndustry !== 'fmcg' && activeIndustry !== 'school' && activeIndustry !== 'pharma' && ( // School / Pharma track dispatch in their own Delivery panel above
                     <label>
                       Dispatch status
-                      <select value={orderMeta.dispatchStatus} onChange={(e) => updateOrderMeta({ dispatchStatus: e.target.value })}>
+                      <select value={orderMeta.dispatchStatus} disabled={activeIndustry === 'trading'} onChange={(e) => updateOrderMeta({ dispatchStatus: e.target.value })}>
                         {Object.entries(dispatchLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </select>
+                      {activeIndustry === 'trading' && <small>Updates automatically from the shipment status.</small>}
                     </label>
                   )}
                 </div>
@@ -950,6 +951,24 @@ export function OrdersPage() {
 
               {balance > 0.01 && paymentOpen && (
                 <form className="master-form" onSubmit={(e) => { e.preventDefault(); void submitPayment(selected); }}>
+                  <div style={{ gridColumn: '1 / -1', background: '#f6f4ef', borderRadius: 10, padding: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 14 }}>
+                      <span>Order total: <strong>{selCur(payableOf(selected))}</strong></span>
+                      <span>Paid so far: <strong>{selCur(alreadyPaid)}</strong></span>
+                      <span>Balance due: <strong>{selCur(balance)}</strong></span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: 13 }}>Quick fill:</span>
+                      {[['Full balance', 1], ['50%', 0.5], ['25%', 0.25]].map(([label, part]) => (
+                        <button key={String(label)} type="button" className="quiet-button" onClick={() => setPaymentForm({ ...paymentForm, amount: String(Math.round(balance * Number(part) * 100) / 100) })}>{label}</button>
+                      ))}
+                    </div>
+                    {Number(paymentForm.amount) > 0 && (
+                      <div style={{ marginTop: 8, fontSize: 13 }}>
+                        Balance after this payment: <strong>{selCur(Math.max(0, balance - Number(paymentForm.amount)))}</strong>
+                      </div>
+                    )}
+                  </div>
                   <label>
                     Amount
                     <input type="number" min="0" step="0.01" value={paymentForm.amount} onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })} />
@@ -997,7 +1016,7 @@ export function OrdersPage() {
                     </button>
                   )}
                   {showPayButton && (
-                    <button type="button" className="primary-action" onClick={() => setPaymentOpen(true)}>+ Record payment</button>
+                    <button type="button" className="primary-action" onClick={() => { setPaymentForm({ ...emptyPaymentForm, amount: String(Math.round(balance * 100) / 100) }); setPaymentOpen(true); }}>+ Record payment</button>
                   )}
                 </div>
               )}

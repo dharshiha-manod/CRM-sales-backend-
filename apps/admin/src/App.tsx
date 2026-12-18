@@ -39,8 +39,9 @@ import { TextileSupplierPaymentsPage } from './components/TextileSupplierPayment
 import { TextileCreditNotesPage } from './components/TextileCreditNotesPage';
 import { TextileReturnsRefundsPage } from './components/TextileReturnsRefundsPage';
 import { TextileInvoicesPage } from './components/Textileinvoicepages';
+import { TextileReportsPage } from './components/TextileReportsPage';
 import { QualityInspectionPage } from './components/QualityInspectionPage';
-
+import { TradingOrderTrackingPage } from './components/TradingOrderTrackingPage';
 import { TextileSuppliersPage, TextilePurchaseOrdersPage, TextileGrnPage } from './components/TextilePurchasePages';
 import { PharmaBatchExpiryPage } from './components/PharmaBatchExpiryPage';
 import { PharmaSamplePage } from './components/PharmaSamplePage';
@@ -187,6 +188,7 @@ content['industry:school:school-management'] = <SchoolManagementPage />;
   content['industry:textile:textile-sample'] = <TextileSamplePage />;
   content['industry:textile:quality-inspection'] = <QualityInspectionPage />;
   content['industry:textile:invoices'] = <TextileInvoicesPage />;
+    content['industry:textile:reports'] = <TextileReportsPage />;
   content['industry:pharma:batch-expiry'] = <PharmaBatchExpiryPage />;
   content['industry:pharma:medicine-return'] = <PharmaMedicineReturnPage />;
   content['industry:pharma:refunds'] = <PharmaRefundsPage />;
@@ -208,10 +210,12 @@ content['industry:school:school-management'] = <SchoolManagementPage />;
   content['industry:pharma:stock-ledger'] = <PharmaStockLedgerPage />;
   content['industry:pharma:customer-outstanding'] = <PharmaOutstandingPage />;
   content['industry:trading:deal'] = <TradingDealPage />;
+    content['industry:trading:order-tracking'] = <TradingOrderTrackingPage />;
   content['industry:trading:supplier-vendor'] = <TradingSupplierVendorPage />;
   content['industry:trading:purchase-enquiry'] = <TradingPurchaseEnquiryPage />;
   content['industry:trading:price-rate-list'] = <TradingPriceRateListPage />;
   content['industry:trading:shipment'] = <TradingShipmentPage />;
+  
   content['industry:trading:sales-order'] = <TradingSalesOrderPage />;
   content['industry:trading:trade-documents'] = <TradeDocumentsPage />;
   content['industry:trading:currency'] = <CurrencyManagementPage />;

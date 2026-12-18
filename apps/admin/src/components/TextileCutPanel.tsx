@@ -63,6 +63,16 @@ export function TextileCutPanel({ order, onChanged }: { order: TextileCutOrder; 
     } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not cut the fabric.'); }
     finally { setBusy(false); }
   }
+    async function autoAllocate() {
+    setBusy(true); setMessage('');
+    try {
+      const res = await api<{ data: { allocated_metres: number; short_metres: number; message?: string } }>(`/textile/orders/${order.id}/auto-allocate`, { method: 'POST', body: JSON.stringify({}) });
+      const d = res.data;
+      setMessage(d.message ?? `${d.allocated_metres > 0 ? `Allocated ${d.allocated_metres} m automatically (same lot first, oldest first).` : 'Nothing could be allocated.'}${d.short_metres > 0 ? ` Still short by ${d.short_metres} m: not enough inspected (Pass) stock of the ordered colour.` : ''}`);
+      await load(); onChanged();
+    } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not auto-allocate.'); }
+    finally { setBusy(false); }
+  }
 
   async function release(c: Cut) {
     if (!window.confirm(`Remove the ${c.metres} m cut from roll ${c.roll_number}? The metres go back on the roll.`)) return;

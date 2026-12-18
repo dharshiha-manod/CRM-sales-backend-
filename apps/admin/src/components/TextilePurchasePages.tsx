@@ -270,7 +270,14 @@ export function TextilePurchaseOrdersPage() {
       setBusy(false);
     }
   }
-
+  async function emailPo(po: PurchaseOrder) {
+    try {
+      const res = await api<{ data: { to: string } | null }>(`/textile/purchase-orders/${po.id}/send`, { method: 'POST', body: JSON.stringify({ industryTypeId: activeIndustryTypeId }) });
+      setMessage(`${po.po_number} emailed to ${res.data?.to ?? 'the mill'}.`);
+    } catch (caught) {
+      window.alert(messageOf(caught, 'Unable to email the purchase order.'));
+    }
+  }
   async function setStatus(po: PurchaseOrder, status: 'Ordered' | 'Cancelled' | 'Closed') {
     if (status !== 'Ordered' && !window.confirm(`${status === 'Cancelled' ? 'Cancel' : 'Close'} ${po.po_number}?`)) return;
     try {
@@ -308,6 +315,7 @@ export function TextilePurchaseOrdersPage() {
                   <td>{metres(ordered)} / {metres(received)}</td><td>{money(po.total_amount)}</td><td><span className="status-badge">{po.status}</span></td>
                   <td>
                     {po.status === 'Draft' && <><button type="button" className="quiet-button" onClick={() => openForm(po)}>Edit</button> <button type="button" className="quiet-button" onClick={() => void setStatus(po, 'Ordered')}>Place order</button> <button type="button" className="quiet-button" onClick={() => void remove(po)}>Delete</button></>}
+                                       {(po.status === 'Ordered' || po.status === 'Partially Received') && <button type="button" className="quiet-button" onClick={() => void emailPo(po)}>Email to mill</button>}{' '}
                     {(po.status === 'Ordered' || po.status === 'Partially Received') && <button type="button" className="primary-action" onClick={() => { sessionStorage.setItem(GRN_PREFILL_KEY, po.id); window.location.hash = '#industry:textile:goods-receipt'; }}>Receive goods</button>}{' '}
                     {po.status === 'Ordered' && <button type="button" className="quiet-button" onClick={() => void setStatus(po, 'Cancelled')}>Cancel</button>}
                     {po.status === 'Partially Received' && <button type="button" className="quiet-button" onClick={() => void setStatus(po, 'Closed')}>Close short</button>}
