@@ -831,6 +831,31 @@ export async function billedTotalsForCoreOrders(org: string, orderIds: string[])
 // the enquiry it came from (ENQ-2026-0008) is finished: Approved -> Closed.
 // Enquiries that became a Deal are not "Approved", so they are left alone.
 async function autoCloseEnquiryOnInboundDelivery(org: string, shipment: Record<string, unknown>) {
+  // When an OUTBOUND trading shipment is Delivered, the linked core order's dispatch status becomes "delivered".
+// A deal with several shipments is marked only when every non-cancelled shipment is Delivered.
+// Only touches orders still "pending" or "dispatched", and never throws (same rule as the other follow-ups).
+async function syncCoreOrderDispatchOnDelivery(org: string, shipment: Record<string, unknown>) {
+  try {
+    if (asText(shipment.direction).toLowerCase() === 'inbound') return;
+    const dealNumber = typeof shipment.deal_number === 'string' ? shipment.deal_number : '';
+    if (!dealNumber) return;
+    const { data: deal, error: dealError } = await supabaseAdmin.from('trading_deals')
+      .select('core_order_id').eq('organization_id', org).eq('deal_number', dealNumber).maybeSingle();
+    if (dealError) throw dealError;
+    const coreOrderId = (deal as Row | null)?.core_order_id as string | undefined;
+    if (!coreOrderId) return;
+    const { data: siblings, error: siblingError } = await supabaseAdmin.from('trading_shipments')
+      .select('status, direction').eq('organization_id', org).eq('deal_number', dealNumber);
+    if (siblingError) throw siblingError;
+    const outbound = ((siblings ?? []) as Row[]).filter((s) => asText(s.direction).toLowerCase() !== 'inbound' && s.status !== 'Cancelled');
+    if (!outbound.length || outbound.some((s) => s.status !== 'Delivered')) return;
+    const { error } = await supabaseAdmin.from('sale_orders').update({ dispatch_status: 'delivered' })
+      .eq('id', coreOrderId).eq('organization_id', org).in('dispatch_status', ['pending', 'dispatched']);
+    if (error) throw error;
+  } catch (error) {
+    logger.error({ err: error, shipmentNumber: shipment.shipment_number }, 'Could not sync delivered status to the core order');
+  }
+}
   try {
     const shipmentNumber = typeof shipment.shipment_number === 'string' ? shipment.shipment_number : '';
     if (!shipmentNumber.startsWith('SHP-IN-')) return;
@@ -1941,12 +1966,13 @@ export async function updateTradingRecord(resource: TradingResource, org: string
     if (DOCUMENT_TRIGGER_STATUSES.has(status)) await autoCreateShipmentPaperwork(org, shipment);
     // Every shipment has a Logistics plan; keep its status/dates in step with the shipment.
     await syncLogisticsFromShipment(org, shipment);
+    await syncCoreOrderDispatchOnDelivery(org, shipment);
     // Only on the actual transition INTO Delivered — never re-fires on a
     // later, unrelated save of an already-delivered shipment.     
     if (status === 'Delivered' && previousStatus !== 'Delivered') {
       await autoUpdateInventoryOnDelivery(org, shipment);
       await autoCloseEnquiryOnInboundDelivery(org, shipment);
-         await autoCreateCustomerInvoice(org, shipment);
+          await autoCreateCustomerInvoice(org, shipment);
     }
     // Only on the actual transition INTO Cancelled.
     if (status === 'Cancelled' && previousStatus !== 'Cancelled') await autoCancelInvoiceOnShipmentCancel(org, shipment);

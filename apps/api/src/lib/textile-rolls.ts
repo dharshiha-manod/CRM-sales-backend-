@@ -39,6 +39,23 @@ export async function reservedMetresFor(orgId: string, productId: string, produc
   return reserved;
 }
 
+async function textileIndustryIds(orgId: string): Promise<string[]> {
+  const { data } = await supabaseAdmin.from('industry_types').select('id').eq('organization_id', orgId).ilike('code', 'textile');
+  return ((data ?? []) as { id: string }[]).map((r) => r.id);
+}
+
+/**
+ * True when the product may be used by the given industries. A product is rejected only when it carries industry tags
+ * and none of them is in `industryTypeIds` (an untagged legacy product keeps working exactly as before).
+ */
+export async function productIsInIndustry(orgId: string, productId: string, industryTypeIds: string[]): Promise<boolean> {
+  const { data } = await supabaseAdmin.from('product_industry_types').select('industry_type_id')
+    .eq('organization_id', orgId).eq('product_id', productId);
+  const tags = ((data ?? []) as { industry_type_id: string }[]).map((t) => t.industry_type_id);
+  if (!tags.length) return true;
+  return tags.some((t) => industryTypeIds.includes(t));
+}
+
 /** Product stock + colour quantities = remaining metres of its 'In stock' rolls, minus metres reserved by open orders. Best effort. */
 export async function syncProductStockFromRolls(orgId: string, productCode: unknown) {
   if (typeof productCode !== 'string' || !productCode) return;
@@ -46,6 +63,9 @@ export async function syncProductStockFromRolls(orgId: string, productCode: unkn
     const { data: product } = await supabaseAdmin.from('products').select('id, textile_details')
       .eq('organization_id', orgId).eq('product_code', productCode).maybeSingle();
     if (!product) return;
+    // Never overwrite the stock of a product that belongs only to another industry (Trading / FMCG / ...).
+    const textileIds = await textileIndustryIds(orgId);
+    if (textileIds.length && !(await productIsInIndustry(orgId, (product as { id: string }).id, textileIds))) return;
     const { data: rolls } = await supabaseAdmin.from('textile_fabric_rolls').select('colour, length_meters')
       .eq('organization_id', orgId).eq('product_code', productCode).eq('status', 'In stock');
     const list = (rolls ?? []) as { colour: string | null; length_meters: number | null }[];

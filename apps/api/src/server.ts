@@ -9,6 +9,7 @@ import { startFmcgScheduler } from './services/fmcg-automation.service.js';
 import { startPoReplyPolling } from './services/pharma-po-reply-poller.service.js';
 
 import { startVehicleScheduler } from './services/vehicle-aftersales.service.js';
+import { startTextileScheduler } from './services/textile-scheduler.service.js';
 app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'API listening'));
 // No-op unless SUPPLIER_REPLY_IMAP_HOST/USER/PASS are set — see that
 // service's file comment for why this stays entirely optional.
@@ -24,3 +25,5 @@ startFmcgScheduler();
 startPoReplyPolling();
 // Vehicle after-sales: first/next service scheduling, service / insurance / warranty reminders. Set VEHICLE_AUTOMATION=off to disable.
 startVehicleScheduler();
+// Textile: draft reorder POs, PO / invoice email, payment reminders, daily digest, auto roll allocation. Set TEXTILE_AUTOMATION=off to disable.
+startTextileScheduler();

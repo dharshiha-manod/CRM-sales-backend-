@@ -108,7 +108,7 @@ async function onOrderMetres(orgId: string, it: string): Promise<{ onOrder: Map<
   return { onOrder, lastSupplier };
 }
 
-async function reorderList(orgId: string, it: string): Promise<Row[]> {
+export async function reorderList(orgId: string, it: string): Promise<Row[]> {
   const products = await industryProducts(orgId, it);
   const withMin = products.filter((p) => num(p.min_stock_level) > 0);
   if (!withMin.length) return [];
@@ -180,7 +180,7 @@ textileAutomationRouter.post('/textile/reorder-suggestions/create-po', authentic
 });
 
 // ---------------------------------------------------------------- QC queue
-async function qcQueue(orgId: string, it: string): Promise<Row[]> {
+export async function qcQueue(orgId: string, it: string): Promise<Row[]> {
   const rolls = await all(() => supabaseAdmin.from('textile_fabric_rolls')
     .select('id, roll_number, product_code, fabric_type, colour, length_meters, lot_number, supplier_name, received_date, status')
     .eq('organization_id', orgId).eq('industry_type_id', it).eq('status', 'Quarantine').order('received_date', { ascending: true }));

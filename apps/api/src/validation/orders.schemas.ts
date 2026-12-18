@@ -12,12 +12,10 @@ export const orderManualCreateSchema = z.object({
   clientId: z.string().uuid().optional().nullable(),
   clientName: z.string().trim().max(240).optional().nullable(),
   representativeId: z.string().uuid(),
-  distributorId: z.string().uuid().optional().nullable(), // Textile only: distributor who delivers this order to the client
   items: orderItems,
   notes: z.string().trim().max(10000).optional().nullable()
 });
 
-export const orderDistributorSchema = z.object({ distributorId: z.string().uuid().nullable() });
 export const orderCancelSchema = z.object({ reason: z.string().trim().max(500).optional().nullable() });
 export const orderUpdateSchema = z.object({
   items: orderItems.optional(),

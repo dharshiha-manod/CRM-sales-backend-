@@ -8,7 +8,7 @@ import { requireRoles } from '../middleware/authorize.js';
 import { assertRecordInScope, resolveIndustryTypeId } from '../lib/industry-scope.js';
 import { TEXTILE_RESOURCES, type TextileResource } from '../lib/textile-resources.js';
 import { createMovement } from '../repositories/inventory.repository.js';
-import { rollColourFitsLines, syncProductStockFromRolls } from '../lib/textile-rolls.js';
+import { productIsInIndustry, rollColourFitsLines, syncProductStockFromRolls } from '../lib/textile-rolls.js';
 import { logger } from '../lib/logger.js';
 
 export const textileRouter = Router();
@@ -80,6 +80,9 @@ async function assertLinks(r: TextileResource, orgId: string, industryTypeId: st
   if (r.table === 'textile_samples' && payload.design_code) {
     const { data: product } = await supabaseAdmin.from('products').select('id').eq('organization_id', orgId).eq('product_code', payload.design_code as string).maybeSingle();
     if (!product) throw new AppError(400, 'INVALID_REFERENCE', `Product ${String(payload.design_code)} does not exist. Add it in Products first.`);
+    if (!(await productIsInIndustry(orgId, (product as { id: string }).id, [industryTypeId]))) {
+      throw new AppError(400, 'INVALID_REFERENCE', `Product ${String(payload.design_code)} belongs to another industry, not Textile.`);
+    }
   }
   if (r.table === 'textile_quality_inspections' && payload.roll_number) {
     if (!(await existsIn('textile_fabric_rolls', orgId, industryTypeId, 'roll_number', payload.roll_number))) {
@@ -130,15 +133,6 @@ async function syncRollFromInspection(orgId: string, insp: Row) {
   await syncProductStockFromRolls(orgId, (rollRow as { product_code?: string | null } | null)?.product_code);
 }
 
-// Sample approved -> its Design moves from Draft to Active.
-async function syncDesignFromSample(orgId: string, sample: Row) {
-  if (sample.status !== 'Approved' || typeof sample.design_code !== 'string' || !sample.design_code) return;
-  let q = supabaseAdmin.from('textile_designs').update({ status: 'Active' })
-    .eq('organization_id', orgId).eq('design_code', sample.design_code).eq('status', 'Draft');
-  if (typeof sample.industry_type_id === 'string') q = q.eq('industry_type_id', sample.industry_type_id);
-  await q;
-}
-
 // Variant stock -> Inventory: when a Textile product has the same product code as the variant's SKU,
 // the change in variant stock is posted to Inventory as an adjustment on that product.
 // No matching Textile product = the stock simply stays on the variant (nothing else changes).
@@ -165,8 +159,6 @@ async function syncVariantStockToInventory(req: Req, variant: Row, delta: number
 async function afterSave(table: string, orgId: string, row: Row) {
   if (table === 'textile_fabric_rolls') await syncProductStockFromRolls(orgId, row.product_code);
   if (table === 'textile_quality_inspections') await syncRollFromInspection(orgId, row);
-  if (table === 'textile_samples') await syncDesignFromSample(orgId, row);
-  
 }
 
 // Ledger row for a hand-entered roll: "Opening stock: <reason>". If the database already wrote a receipt row, only its note is set.
@@ -196,13 +188,12 @@ async function countWhere(table: string, orgId: string, industryTypeId: unknown,
   return count ?? 0;
 }
 
-// A design with variants / samples, or a roll with inspections, cannot be deleted.
+// A design with variants, or a roll with inspections, cannot be deleted.
 async function assertCanDelete(table: string, orgId: string, row: Row) {
   if (table === 'textile_designs') {
     const variants = await countWhere('textile_variants', orgId, row.industry_type_id, 'design_code', row.design_code);
-    const samples = await countWhere('textile_samples', orgId, row.industry_type_id, 'design_code', row.design_code);
-    if (variants || samples) {
-      throw new AppError(409, 'RECORD_IN_USE', `This design is used by ${variants} colour/size variant(s) and ${samples} sample(s). Remove or reassign them first.`);
+    if (variants) {
+      throw new AppError(409, 'RECORD_IN_USE', `This design is used by ${variants} colour/size variant(s). Remove or reassign them first.`);
     }
   }
   if (table === 'textile_fabric_rolls') {
@@ -310,7 +301,15 @@ async function prepareRollOrderLink(orgId: string, industryTypeId: string, paylo
 }
 
 // Brings roll statuses in line with their orders. Best effort: a failure here never blocks the list.
+// Runs at most once every 20 seconds per organization + industry, so opening the Fabric Roll list repeatedly
+// does not rewrite rolls every time (dispatch / cancel already update rolls immediately in their own routes).
+const ROLL_SYNC_GAP_MS = 20_000;
+const lastRollSync = new Map<string, number>();
 async function syncRollsFromOrders(orgId: string, industryTypeId: string | null) {
+  const syncKey = `${orgId}|${industryTypeId ?? ''}`;
+  const now = Date.now();
+  if (now - (lastRollSync.get(syncKey) ?? 0) < ROLL_SYNC_GAP_MS) return;
+  lastRollSync.set(syncKey, now);
   try {
     let q = supabaseAdmin.from('textile_fabric_rolls').select('id, status, order_id, product_code')
       .eq('organization_id', orgId).not('order_id', 'is', null).in('status', ['Issued', 'Sold']);

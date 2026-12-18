@@ -26,9 +26,4 @@ export const TEXTILE_RESOURCES: TextileResource[] = [
     statuses: ['Pass', 'Fail'], nonNegative: [],
     requiredFields: ['inspection_code', 'roll_number', 'inspection_date', 'status'],
     columns: ['inspection_code', 'roll_number', 'inspection_date', 'inspector_name', 'grade', 'defects_found', 'remarks', 'industry_type_id'] },
-  // Distributors: our delivery partners (NOT CRM clients / leads). An order can be assigned to one; they deliver the fabric to the client.
-  { path: 'distributors', table: 'textile_distributors', codeField: 'distributor_code',
-    statuses: ['Active', 'Inactive'], nonNegative: ['commission_percent'],
-    requiredFields: ['distributor_code', 'distributor_name'],
-    columns: ['distributor_code', 'distributor_name', 'contact_person', 'phone', 'email', 'gstin', 'address', 'city', 'state', 'territory', 'commission_percent', 'notes', 'industry_type_id'] },
 ];
