@@ -224,3 +224,14 @@ export async function repStock(org: string, representativeId: string) {
   const byId = new Map((products ?? []).map((p) => [p.id as string, p]));
   return holdings.map((h) => ({ ...h, product_name: byId.get(h.product_id)?.product_name ?? 'Product', product_code: byId.get(h.product_id)?.product_code ?? '' }));
 }
+
+/** Sales rep: the same { movements, holdings } shape as the manager overview, limited to this rep's own stock. */
+export async function repInventoryOverview(org: string, representativeId: string) {
+  const { data: rows, error } = await supabaseAdmin.from('inventory_movements').select('product_id').eq('organization_id', org).eq('representative_id', representativeId);
+  if (error) fail(error);
+  const productIds = Array.from(new Set((rows ?? []).map((r) => r.product_id as string)));
+  if (productIds.length === 0) return { movements: [], holdings: [] };
+  const movements = await movementsFor(org, productIds);
+  const holdings = (await holdingsFor(org, movements)).filter((h) => h.representative_id === representativeId);
+  return { movements: movements.filter((m) => (m as { representative_id?: string | null }).representative_id === representativeId), holdings };
+}

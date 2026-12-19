@@ -8,6 +8,7 @@ import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { logger } from './lib/logger.js';
 import { apiRouter } from './routes/index.js';
+import { autoActivityLog } from './middleware/auto-activity-log.js';
 export const app = express();
 app.disable('x-powered-by');
 app.use((req, res, next) => { req.id = req.header('x-request-id') ?? crypto.randomUUID(); res.setHeader('x-request-id', req.id); next(); });
@@ -18,6 +19,7 @@ if (env.NODE_ENV === 'production') {
   app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: 'draft-8', legacyHeaders: false }));
 }
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', autoActivityLog); // Activity Log safety net
 app.use('/api', apiRouter);
 app.use(notFound);
 app.use(errorHandler);

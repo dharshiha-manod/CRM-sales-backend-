@@ -34,14 +34,15 @@ export async function saveOrganizationSettings(organizationId: string, userId: s
     if (industryError) throw new AppError(500, 'INDUSTRY_LOOKUP_FAILED', `Could not verify the industry: ${industryError.message}`, industryError);
     const industry = (industryTypes ?? []).find((row) => String(row.code).toLowerCase() === industryKey);
     if (!industry) throw new AppError(422, 'INVALID_INDUSTRY', 'That industry does not exist for this organization.');
-    // Admins / super admins may change any industry's settings; everyone else only their own.
+    // Super admins may change any industry's settings; everyone else only their own.
     if (!scope || (!isGlobalRole(scope.role) && industry.id !== scope.lockedIndustryTypeId)) {
       throw new AppError(403, 'INDUSTRY_NOT_ASSIGNED', 'You can only change settings for your own assigned industry.');
     }
     const incomingByIndustry = isRecord(settings.byIndustry) ? settings.byIndustry : {};
     if (isRecord(incomingByIndustry[industryKey])) nextByIndustry[industryKey] = incomingByIndustry[industryKey];
   }
-  settings = { ...settings, byIndustry: nextByIndustry };
+  // Module access is managed only through /module-access, so a general settings save never overwrites it.
+  settings = { ...settings, byIndustry: nextByIndustry, ...(isRecord(storedSettings.moduleAccess) ? { moduleAccess: storedSettings.moduleAccess } : {}) };
 
   const { error: organizationError } = await supabaseAdmin
     .from('organizations')

@@ -4,7 +4,7 @@ import { AppError } from '../errors/app-error.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { requireRoles } from '../middleware/authorize.js';
 import { resolveIndustryTypeId } from '../lib/industry-scope.js';
-import { createMovement, inventoryOverview, repStock } from '../repositories/inventory.repository.js';
+import { createMovement, inventoryOverview, repInventoryOverview, repStock } from '../repositories/inventory.repository.js';
 import { createStockRequest, decideStockRequest, listStockRequests, representativeForUser } from '../repositories/stock-requests.repository.js';
 import { supabaseAdmin } from '../lib/supabase.js';
 
@@ -66,6 +66,13 @@ inventoryRouter.post('/inventory/requests/:id/decision', authenticate, requireRo
 });
 
 // ---------- Mobile: what the rep carries, and the products they can ask for ----------
+// Sales rep: own stock in the same shape as /inventory/overview (the Inventory page reads that shape).
+inventoryRouter.get('/inventory/overview/mine', authenticate, requireRoles('sales_representative'), async (req, res, next) => {
+  try {
+    const rep = await representativeForUser(org(req), req.auth!.sub as string);
+    res.json({ data: await repInventoryOverview(org(req), rep.id) });
+  } catch (e) { next(e); }
+});
 inventoryRouter.get('/inventory/my-stock', authenticate, requireRoles('sales_representative'), async (req, res, next) => {
   try {
     const rep = await representativeForUser(org(req), req.auth!.sub as string);

@@ -26,13 +26,13 @@ const fail = (error: unknown): never => { throw error; };
 
 const membershipSelect = 'id, user_id, status, industry_type_id, created_at, updated_at, user_profiles(id, display_name, phone), roles(id, code, name), industry_types(id, code, name)';
 
-export async function listOrganizationUsers(organizationId: string, industryTypeId?: string) {
+export async function listOrganizationUsers(organizationId: string, industryTypeId?: string, includeGlobal = true) {
   let query = supabaseAdmin.from('organization_memberships').select(membershipSelect).eq('organization_id', organizationId).order('created_at');
   if (industryTypeId) {
-    // Global admins are identified by their ROLE, never by a null column —
-    // a null industry_type_id on a non-global membership is bad data, not a
-    // signal that the user should be visible everywhere.
-    const { data: globalRoles, error: rolesError } = await supabaseAdmin.from('roles').select('id').in('code', ['super_admin', 'admin']);
+    // Only a Super Admin sees other Super Admins in the list; an Admin only sees their own industry.
+    const { data: globalRoles, error: rolesError } = includeGlobal
+      ? await supabaseAdmin.from('roles').select('id').in('code', ['super_admin'])
+      : { data: [] as { id: string }[], error: null };
     if (rolesError) fail(rolesError);
     const globalRoleIds = (globalRoles ?? []).map((r) => r.id);
     const roleFilter = globalRoleIds.length ? `,role_id.in.(${globalRoleIds.join(',')})` : '';
@@ -58,18 +58,16 @@ export async function listRoles() {
 }
 
 /**
- * Global roles (super_admin/admin) must never carry a single-industry lock —
- * every other role must carry exactly one, and it must belong to this
- * organization. This is the one place that decides that.
+ * Only the Super Admin is global (no industry lock). Every other role
+ * (admin, sales manager, sales rep) must carry exactly one industry, and it
+ * must belong to this organization. This is the one place that decides that.
  */
 async function normalizeIndustryAssignment(organizationId: string, roleCode: string, industryTypeId: string | null | undefined) {
   if (isGlobalRole(roleCode)) {
-    if (industryTypeId) throw new AppError(422, 'INDUSTRY_NOT_ALLOWED', `${roleCode.replace('_', ' ')} is a global role and cannot be locked to a single industry.`);
+    if (industryTypeId) throw new AppError(422, 'INDUSTRY_NOT_ALLOWED', 'A Super Admin has access to every industry and cannot be locked to a single industry.');
     return null;
   }
-  // Industry Type is no longer collected on the Users page — non-global
-  // users are created unscoped now, so nothing is required here.
-  if (!industryTypeId) return null;
+  if (!industryTypeId) throw new AppError(422, 'INDUSTRY_REQUIRED', 'Select an industry for this user.');
   const { data: industry, error } = await supabaseAdmin.from('industry_types').select('id').eq('organization_id', organizationId).eq('id', industryTypeId).maybeSingle();
   if (error) fail(error);
   if (!industry) throw new AppError(422, 'INDUSTRY_TYPE_NOT_FOUND', 'The selected industry type does not exist for this organization.');
@@ -140,20 +138,20 @@ export async function createOrganizationUser(organizationId: string, input: { di
 // Edit / deactivate / delete / reset password
 // ---------------------------------------------------------------------------
 
-type Actor = { userId: string; role: string };
+type Actor = { userId: string; role: string; lockedIndustryTypeId?: string | null };
 
 /** Loads one membership inside this organization, or throws a clean 404. */
 async function getMembership(organizationId: string, membershipId: string) {
   const { data, error } = await supabaseAdmin
     .from('organization_memberships')
-    .select('id, user_id, status, role_id, roles(code)')
+    .select('id, user_id, status, role_id, industry_type_id, roles(code)')
     .eq('organization_id', organizationId)
     .eq('id', membershipId)
     .maybeSingle();
   if (error) throw new AppError(500, 'MEMBERSHIP_LOOKUP_FAILED', error.message);
   if (!data) throw new AppError(404, 'USER_NOT_FOUND', 'This user no longer exists in your organization.');
   const roleCode = (data.roles as unknown as { code?: string } | null)?.code ?? '';
-  return { id: data.id as string, userId: data.user_id as string, status: data.status as string, roleCode };
+  return { id: data.id as string, userId: data.user_id as string, status: data.status as string, roleCode, industryTypeId: (data.industry_type_id as string | null) ?? null };
 }
 
 /** Never let the organization end up with zero active Super Admins. */
@@ -172,10 +170,13 @@ async function assertNotLastSuperAdmin(organizationId: string, target: { id: str
   if (!count) throw new AppError(409, 'LAST_SUPER_ADMIN', 'This is the only active Super Admin. Make someone else a Super Admin first.');
 }
 
-/** Only a Super Admin may touch a Super Admin account. */
-function assertCanManage(actor: Actor, target: { roleCode: string }) {
+/** Only a Super Admin may touch a Super Admin; an Admin may only manage users of their own industry. */
+function assertCanManage(actor: Actor, target: { roleCode: string; industryTypeId?: string | null }) {
   if (target.roleCode === 'super_admin' && actor.role !== 'super_admin') {
     throw new AppError(403, 'SUPER_ADMIN_REQUIRED', 'Only a Super Admin can change another Super Admin.');
+  }
+  if (actor.role !== 'super_admin' && target.industryTypeId !== (actor.lockedIndustryTypeId ?? null)) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'This user no longer exists in your organization.');
   }
 }
 
