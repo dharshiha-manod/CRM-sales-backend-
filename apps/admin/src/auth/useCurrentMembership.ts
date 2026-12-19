@@ -38,9 +38,12 @@ export function useCurrentMembership() {
   }, []);
 
   const role = membership?.roles?.code ?? null;
-  const isGlobal = role === 'super_admin' || role === 'admin';
+  // Only the Super Admin is global (can switch industries). Admin is locked to their own industry
+  // but still has access to every module inside it.
+  const isGlobal = role === 'super_admin';
+  const isAdminRole = role === 'super_admin' || role === 'admin';
   const lockedIndustryTypeId = membership?.industry_type_id ?? null;
   const lockedIndustryCode = membership?.industry_types?.code ?? null;
 
-  return { membership, role, isGlobal, lockedIndustryTypeId, lockedIndustryCode, loading };
+  return { membership, role, isGlobal, isAdminRole, lockedIndustryTypeId, lockedIndustryCode, loading };
 }

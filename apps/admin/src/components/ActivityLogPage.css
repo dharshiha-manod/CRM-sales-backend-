@@ -1,0 +1,15 @@
+.activity-log .al-scope { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .2rem 0 .9rem; }
+.activity-log .al-scope button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .35rem .9rem; font-size: .78rem; font-weight: 700; cursor: pointer; }
+.activity-log .al-scope button[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.activity-log .al-scope small { color: var(--text-faint); }
+.activity-log .al-dates { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.activity-log .al-scroll { max-height: 560px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.activity-log .al-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--paper, #f6f6f4); }
+.activity-log .al-scroll table { width: 100%; }
+.activity-log .al-scroll td small { display: block; color: var(--text-faint); }
+.activity-log .al-foot { text-align: center; padding: .8rem; font-size: .78rem; color: var(--text-faint); }
+.activity-log .al-breakdown { border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; margin-bottom: 1rem; }
+.activity-log .al-breakdown header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; }
+.activity-log .al-breakdown ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+.activity-log .al-breakdown li { display: flex; gap: .8rem; align-items: center; padding: .35rem 0; border-top: 1px solid var(--line); font-size: .85rem; }
+.activity-log .al-breakdown li span:first-child { flex: 1; }

@@ -92,6 +92,10 @@ import { UsersPage } from './components/UsersPage';
 import { SettingsPage } from './components/SettingsPage';
 import { NotificationsPage, useUnreadNotificationCount } from './components/NotificationsPage';
 import { GpsTrackingPage } from './components/GpsTrackingPage';
+import { ActivityLogPage } from './components/ActivityLogPage';
+import { ModuleAccessPage } from './components/ModuleAccessPage';
+import { useModuleAccess } from './auth/useModuleAccess';
+import { logAuthEvent } from './lib/activityLog';
 import { PublicQuotationPage } from './components/PublicQuotationPage';
 import { supabase } from './lib/supabase';
 import { INDUSTRY_MODULES } from './industry/moduleDefs';
@@ -106,8 +110,8 @@ import { FmcgVendorsPage, FmcgPurchaseOrdersPage, FmcgGrnPage } from './componen
 import { FmcgAutomationPage } from './components/FmcgAutomationPage';
 import { FmcgCreditControlPage, FmcgChequesPage } from './components/FmcgCreditPages';
 import { FmcgTripsPage } from './components/FmcgTripsPage';
-type Page = 'dashboard' | 'clients' | 'representatives' | 'users' | 'leads' | 'fieldActivity' | 'products' | 'brandsCategories' | 'requirements' | 'quotations' | 'orders' | 'collections' | 'followUps' | 'calls' | 'reports' | 'target' | 'inventory' | 'gpsTracking' | 'settings' | 'notifications' | `industry:${string}`;
-const labels: Record<string, string> = { dashboard: 'Sales overview', clients: 'Clients', representatives: 'Sales representatives', users: 'User management', leads: 'Leads', fieldActivity: 'Field activity', products: 'Products', requirements: 'Requirements', quotations: 'Quotations', orders: 'Sales orders', collections: 'Collections', followUps: 'Follow-ups', calls: 'Calls & IVR', reports: 'Reports', target: 'Target', inventory: 'Inventory', gpsTracking: 'GPS Verified Tracking', settings: 'Settings', notifications: 'Notification' };
+type Page = 'dashboard' | 'clients' | 'representatives' | 'users' | 'leads' | 'fieldActivity' | 'products' | 'brandsCategories' | 'requirements' | 'quotations' | 'orders' | 'collections' | 'followUps' | 'calls' | 'reports' | 'target' | 'inventory' | 'gpsTracking' | 'settings' | 'notifications' | 'activityLog' | 'moduleAccess' | `industry:${string}`;
+const labels: Record<string, string> = { dashboard: 'Sales overview', clients: 'Clients', representatives: 'Sales representatives', users: 'User management', leads: 'Leads', fieldActivity: 'Field activity', products: 'Products', requirements: 'Requirements', quotations: 'Quotations', orders: 'Sales orders', collections: 'Collections', followUps: 'Follow-ups', calls: 'Calls & IVR', reports: 'Reports', target: 'Target', inventory: 'Inventory', gpsTracking: 'GPS Verified Tracking', settings: 'Settings', notifications: 'Notification', activityLog: 'Activity log', moduleAccess: 'Module access' };
 
 function moduleLabel(key: IndustryKey, moduleId: string): string {
   const mod = INDUSTRY_MODULES[key].find((m) => m.id === moduleId);
@@ -122,7 +126,7 @@ export default function App() {
   const [reportsOpen, setReportsOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [loadingSession, setLoadingSession] = useState(Boolean(supabase));
-   const validPages: string[] = ['dashboard', 'clients', 'representatives', 'users', 'leads', 'fieldActivity', 'products', 'brandsCategories', 'requirements', 'quotations', 'orders', 'collections', 'followUps', 'calls', 'reports', 'target', 'inventory', 'gpsTracking', 'settings', 'notifications'];
+   const validPages: string[] = ['dashboard', 'clients', 'representatives', 'users', 'leads', 'fieldActivity', 'products', 'brandsCategories', 'requirements', 'quotations', 'orders', 'collections', 'followUps', 'calls', 'reports', 'target', 'inventory', 'gpsTracking', 'settings', 'notifications', 'activityLog', 'moduleAccess'];
   const pageFromHash = (): Page => {
     const hash = window.location.hash.replace('#', '');
     if (hash.startsWith('industry:')) return hash as Page;
@@ -130,17 +134,22 @@ export default function App() {
   };
   const [page, setPage] = useState<Page>(pageFromHash());
 const { activeIndustry, setActiveIndustry, canSwitchIndustry } = useIndustry();
-const { isGlobal } = useCurrentMembership();
+const { isAdminRole, role } = useCurrentMembership();
+const roleLabels: Record<string, string> = { super_admin: 'Super Admin', admin: 'Admin', sales_manager: 'Sales Manager', sales_representative: 'Sales Representative' };
+const roleLabel = role ? (roleLabels[role] ?? role) : '';
+const access = useModuleAccess();
+const canViewActivityLog = access.can('activityLog');
+const show = (...keys: string[]) => keys.some((k) => access.can(k));
   const unreadNotificationCount = useUnreadNotificationCount();
   async function refreshSession() { if (!supabase) return; const { data } = await supabase.auth.getSession(); setSession(data.session); setLoadingSession(false); }
   useEffect(() => { if (!supabase) return; void refreshSession(); const { data } = supabase.auth.onAuthStateChange((_event, next) => { setSession(next); setLoadingSession(false); }); return () => data.subscription.unsubscribe(); }, []);
   useEffect(() => { window.location.hash = page; }, [page]);
   useEffect(() => { const onHashChange = () => setPage(pageFromHash()); window.addEventListener('hashchange', onHashChange); return () => window.removeEventListener('hashchange', onHashChange); }, []);
-  async function signOut() { if (!supabase) return; await supabase.auth.signOut(); setSession(null); }
+  async function signOut() { if (!supabase) return; await logAuthEvent('logout'); await supabase.auth.signOut(); setSession(null); }
   if (!supabase) return <main><h1>Field Sales Platform</h1><p>Configuration required: add the Supabase browser settings.</p></main>;
   if (loadingSession) return <main><h1>Field Sales Platform</h1><p>Checking session…</p></main>;
   if (!session) return <main><h1>Field Sales Platform</h1><p>Sales operations workspace</p><SignInForm client={supabase} onSignedIn={refreshSession} /></main>;
-     const content: Record<string, ReactNode> = { dashboard: <DashboardPage />, clients: <ClientsPage />, representatives: <RepresentativesPage />, users: <UsersPage />, leads: <LeadsPage />, fieldActivity: <FieldActivityPage />, products: <ProductsPage />, brandsCategories: <BrandsCategoriesPage />, requirements: <RequirementsPage />, quotations: <QuotationsPage />, orders: <OrdersPage />, collections: <CollectionsPage />, followUps: <FollowUpsPage />, calls: <CallsPage />, reports: <ReportsPage />, target: <TargetsPage />, inventory: <InventoryPage />, gpsTracking: <GpsTrackingPage />, settings: <SettingsPage />, notifications: <NotificationsPage onNavigate={(target) => setPage(target as Page)} /> };
+     const content: Record<string, ReactNode> = { dashboard: <DashboardPage />, clients: <ClientsPage />, representatives: <RepresentativesPage />, users: <UsersPage />, leads: <LeadsPage />, fieldActivity: <FieldActivityPage />, products: <ProductsPage />, brandsCategories: <BrandsCategoriesPage />, requirements: <RequirementsPage />, quotations: <QuotationsPage />, orders: <OrdersPage />, collections: <CollectionsPage />, followUps: <FollowUpsPage />, calls: <CallsPage />, reports: <ReportsPage />, target: <TargetsPage />, inventory: <InventoryPage />, gpsTracking: <GpsTrackingPage />, settings: <SettingsPage />, notifications: <NotificationsPage onNavigate={(target) => setPage(target as Page)} />, activityLog: canViewActivityLog ? <ActivityLogPage /> : <DashboardPage />, moduleAccess: isAdminRole ? <ModuleAccessPage /> : <DashboardPage /> };
   INDUSTRY_ORDER.forEach((key) => {
     INDUSTRY_MODULES[key].forEach((mod: ModuleDef) => {
       content[`industry:${key}:${mod.id}`] = <IndustryModulePage industryLabel={INDUSTRY_CONFIGS[key].label} module={mod} />;
@@ -250,7 +259,7 @@ content['industry:trading:trade-finance-lc'] = <TradeFinanceLCPage />;
     content['industry:fmcg:trips'] = <FmcgTripsPage />;
   const isPharma = activeIndustry === 'pharma'; // Pharma Distributor / Wholesaler hides field-sales / rep menus (other industries unchanged)
    const pageBase = page.split(':').slice(0, 3).join(':');
-  const item = (value: Page, text: string, icon: string) => (
+  const item = (value: Page, text: string, icon: string) => !access.can(value) ? null : (
     <button key={value} className={pageBase === value ? 'active' : ''} onClick={() => setPage(value)} title={text}>
       <span>{icon}</span>
       <span className="nav-label-text">{text}</span>
@@ -269,15 +278,15 @@ content['industry:trading:trade-finance-lc'] = <TradeFinanceLCPage />;
         <div className="brand"><span className="brand-mark">SC</span><span>Sales CRM<small>FIELD OPERATIONS</small></span></div>
         <nav className="side-nav" aria-label="Main navigation">
           <p className="nav-label">OVERVIEW</p>{item('dashboard', 'Dashboard', '▦')}{!isPharma && item('reports', 'Reports', '↗')}
-          <p className="nav-label">PIPELINE</p>{item('leads', 'Leads', '✦')}{item('clients', isPharma ? 'Customers & Pharmacies' : 'Clients', '◎')}{item('requirements', 'Requirements', '⚑')}{item('quotations', 'Quotations', '≡')}
-          <p className="nav-label">SALES OPERATIONS</p>{item('orders', 'Sales orders', '₹')}{item('collections', isPharma ? 'Collections & Outstanding' : 'Collections', '₹')}{item('followUps', 'Follow-ups', '◷')}{!isPharma && item('fieldActivity', 'Field activity', '⌖')}{!isPharma && item('gpsTracking', 'GPS Verified Tracking', '⦿')}
-                  <p className="nav-label">PRODUCT &amp; INVENTORY</p>{item('products', 'Products', '▣')}{item('brandsCategories', 'Brands & Categories', '◆')}{item('inventory', 'Inventory', '▤')}
-          {!isPharma && <p className="nav-label">TEAM &amp; PERFORMANCE</p>}{!isPharma && item('target', 'Target', '◎')}{!isPharma && item('representatives', 'Sales representatives', '♙')}
-          <p className="nav-label">ADMINISTRATION</p>{item('users', 'User management', '♧')}{item('settings', 'Settings', '⚙')}{item('notifications', 'Notification', '⚑')}{!isPharma && item('calls', 'Calls & IVR', '☎')}
-               <p className="nav-label">{INDUSTRY_CONFIGS[activeIndustry].label.toUpperCase()} MODULES</p>
+          {show('leads', 'clients', 'requirements', 'quotations') && <p className="nav-label">PIPELINE</p>}{item('leads', 'Leads', '✦')}{item('clients', isPharma ? 'Customers & Pharmacies' : 'Clients', '◎')}{item('requirements', 'Requirements', '⚑')}{item('quotations', 'Quotations', '≡')}
+          {show('orders', 'collections', 'followUps', 'fieldActivity', 'gpsTracking') && <p className="nav-label">SALES OPERATIONS</p>}{item('orders', 'Sales orders', '₹')}{item('collections', isPharma ? 'Collections & Outstanding' : 'Collections', '₹')}{item('followUps', 'Follow-ups', '◷')}{!isPharma && item('fieldActivity', 'Field activity', '⌖')}{!isPharma && item('gpsTracking', 'GPS Verified Tracking', '⦿')}
+          {show('products', 'brandsCategories', 'inventory') && <p className="nav-label">PRODUCT &amp; INVENTORY</p>}{item('products', 'Products', '▣')}{item('brandsCategories', 'Brands & Categories', '◆')}{item('inventory', 'Inventory', '▤')}
+          {!isPharma && show('target', 'representatives') && <p className="nav-label">TEAM &amp; PERFORMANCE</p>}{!isPharma && item('target', 'Target', '◎')}{!isPharma && item('representatives', 'Sales representatives', '♙')}
+          <p className="nav-label">ADMINISTRATION</p>{item('users', 'User management', '♧')}{item('moduleAccess', 'Module access', '☑')}{item('settings', 'Settings', '⚙')}{item('notifications', 'Notification', '⚑')}{canViewActivityLog && item('activityLog', 'Activity log', '☰')}{!isPharma && item('calls', 'Calls & IVR', '☎')}
+          {INDUSTRY_MODULES[activeIndustry].some((mod) => mod.group !== 'reports' && access.can(`industry:${activeIndustry}:${mod.id}`)) && <p className="nav-label">{INDUSTRY_CONFIGS[activeIndustry].label.toUpperCase()} MODULES</p>}
           {INDUSTRY_MODULES[activeIndustry].filter((mod) => mod.group !== 'reports').map((mod) => item(`industry:${activeIndustry}:${mod.id}` as Page, mod.label, mod.icon))}
-          {INDUSTRY_MODULES[activeIndustry].some((mod) => mod.group === 'reports') && (() => {
-            const reps = INDUSTRY_MODULES[activeIndustry].filter((mod) => mod.group === 'reports');
+          {INDUSTRY_MODULES[activeIndustry].some((mod) => mod.group === 'reports' && access.can(`industry:${activeIndustry}:${mod.id}`)) && (() => {
+            const reps = INDUSTRY_MODULES[activeIndustry].filter((mod) => mod.group === 'reports' && access.can(`industry:${activeIndustry}:${mod.id}`));
             const onReport = reps.some((mod) => pageBase === `industry:${activeIndustry}:${mod.id}`);
             const open = reportsOpen || onReport;
             return (<>
@@ -308,11 +317,12 @@ content['industry:trading:trade-finance-lc'] = <TradeFinanceLCPage />;
             <span className="active-industry-badge" data-industry={activeIndustry}>{INDUSTRY_CONFIGS[activeIndustry].label}</span>
           )}
                <div className="account">
+            {roleLabel && <span style={{ background: role === 'super_admin' ? '#111827' : role === 'admin' ? '#b45309' : '#e5e7eb', color: role === 'super_admin' || role === 'admin' ? '#fff' : '#374151', borderRadius: 999, padding: '.2rem .65rem', fontSize: '.72rem', fontWeight: 700, letterSpacing: '.03em', marginRight: '.6rem', whiteSpace: 'nowrap' }}>{roleLabel}</span>}
             <span>{session.user.email}</span>
             <button onClick={() => void signOut()}>Sign out</button>
           </div>
         </header>
-<main className="content">{content[pageBase] ?? content.dashboard}</main>   </div>
+<main className="content">{!access.loaded ? <p>Loading your access…</p> : access.can(pageBase) ? (content[pageBase] ?? content.dashboard) : <section className="users-heading"><div><p className="eyebrow">ACCESS</p><h2>No access</h2><p>You don’t have access to this module. Ask your admin to enable it for your role.</p></div></section>}</main>   </div>
     </div>
   );
-}
+} 

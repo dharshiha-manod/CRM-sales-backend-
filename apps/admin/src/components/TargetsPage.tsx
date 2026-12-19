@@ -5,6 +5,7 @@ import { useIndustryScope } from '../industry/useIndustryScope';
 import { TARGET_TYPE_OPTIONS, TARGET_TYPE_LABELS, CURRENCY_TYPES, COMMON_TARGET_TYPES, INDUSTRY_TARGET_TYPES } from '../lib/targetTypes';
 import { kpiClick } from '../lib/kpiClick';
 import { useOrgSettings } from '../settings/useOrgSettings';           // ← NEW
+import { useCurrentMembership } from '../auth/useCurrentMembership';
 import type { TargetConfig } from '../settings/types';                 // ← NEW
 import './MasterDataPages.css';
 import './TargetsPage.css';
@@ -97,7 +98,9 @@ function periodRange(period: 'today' | 'week' | 'month' | 'quarter' | 'year'): {
 export function TargetsPage() {
   const { config: industryConfig } = useIndustry();
   const { activeIndustryTypeId } = useIndustryScope();
-  const industryLabel = industryConfig.label.toUpperCase();
+    const industryLabel = industryConfig.label.toUpperCase();
+  const { role } = useCurrentMembership();
+  const isRep = role === 'sales_representative';
   const activeIndustryKey = industryConfig.key;
   const targetTypeOptions = useMemo(() => {
     const allowed = new Set(INDUSTRY_TARGET_TYPES[activeIndustryKey] ?? COMMON_TARGET_TYPES);
@@ -161,21 +164,30 @@ export function TargetsPage() {
   }, [message]);
 
   async function load() {
-    if (!activeIndustryTypeId) return;
+    if (!role) return;
     setLoading(true); setError(null);
     try {
+      if (isRep) {
+        // Sales reps can only read their own targets (GET /targets/mine); /targets and /sales-representatives are manager-only.
+        const mine = await api<{ data: TargetApiRow[] }>('/targets/mine');
+        const inPeriod = (mine.data ?? []).filter((t) => t.period_end >= range.start && t.period_start <= range.end);
+        setTargets(inPeriod);
+        setReps([]);
+        return;
+      }
+      if (!activeIndustryTypeId) return;
       const params = new URLSearchParams({ industryTypeId: activeIndustryTypeId, periodStart: range.start, periodEnd: range.end });
-   const [targetsRes, repsRes] = await Promise.all([
-  api<{ data: TargetApiRow[] }>(`/targets?${params.toString()}`),
-  api<{ data: RepOption[] }>(`/sales-representatives?status=active`),
-]);
+      const [targetsRes, repsRes] = await Promise.all([
+        api<{ data: TargetApiRow[] }>(`/targets?${params.toString()}`),
+        api<{ data: RepOption[] }>('/sales-representatives?status=active'),
+      ]);
       setTargets(targetsRes.data ?? []);
       setReps(repsRes.data ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to load targets.');
     } finally { setLoading(false); }
   }
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [activeIndustryTypeId, range.start, range.end]);
+  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [activeIndustryTypeId, range.start, range.end, role]);
 
   const filtered = useMemo(() => targets.filter((t) => {
     if (search && !repName(t).toLowerCase().includes(search.toLowerCase())) return false;
@@ -259,7 +271,7 @@ const alerts = useMemo(() => filtered.filter((t) => computeStatus(t, orgSettings
           <h2>Targets</h2>
           <p>Track rep performance against real orders, collections, and visits.</p>
         </div>
-        <button className="primary-action" type="button" onClick={openCreate}>+ Create Target</button>
+             {!isRep && <button className="primary-action" type="button" onClick={openCreate}>+ Create Target</button>}
       </div>
 
       <div className="kpi-grid" style={{ '--kpi-count': 4 } as React.CSSProperties}>
@@ -292,7 +304,7 @@ const alerts = useMemo(() => filtered.filter((t) => computeStatus(t, orgSettings
             {loading ? (
               [0, 1, 2].map((i) => <tr key={i} className="skeleton-row"><td colSpan={9}><span className="skeleton-block" style={{ width: '100%' }} /></td></tr>)
                  ) : filtered.length === 0 ? (
-              <tr><td colSpan={9} className="empty-row"><div className="empty-state"><p>No targets for this period yet.</p><button type="button" className="primary-action" onClick={openCreate}>+ Create Target</button></div></td></tr>
+              <tr><td colSpan={9} className="empty-row"><div className="empty-state"><p>No targets for this period yet.</p>{!isRep && <button type="button" className="primary-action" onClick={openCreate}>+ Create Target</button>}</div> </td></tr>
             ) : filtered.map((t) => {
               const pct = achievementPct(t); const status = computeStatus(t, orgSettings.target);
               return (  
@@ -307,7 +319,7 @@ const alerts = useMemo(() => filtered.filter((t) => computeStatus(t, orgSettings
                   <td><span className={`tg-status tg-status--${status}`}><i />{STATUS_LABEL[status]}</span></td>
                   <td>
                     <div className="tg-actions">
-                      <button type="button" className="icon-action row-menu-trigger" title="More actions" aria-label={`Actions for ${repName(t)}`} onClick={(event) => toggleMenu(event, t.id)}>⋯</button>
+                      {!isRep && <button type="button" className="icon-action row-menu-trigger" title="More actions" aria-label={`Actions for ${repName(t)}`} onClick={(event) => toggleMenu(event, t.id)}>⋯</button>}
                     </div>
                   </td>
                 </tr>

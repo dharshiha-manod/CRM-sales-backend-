@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { FmcgExportPanel } from './FmcgExportPanel';
 import { FmcgShipmentPanel } from './FmcgShipmentPanel';
 import { useIndustryScope } from '../industry/useIndustryScope';
+import { useCurrentMembership } from '../auth/useCurrentMembership';
 import { GenerateDocumentButton } from './GenerateDocumentButton';
 import { buildDraftFromOrder } from '../lib/tradeDocumentHandoff';
 import { kpiClick } from '../lib/kpiClick';
@@ -175,6 +176,8 @@ function saveOrderMeta(orderId: string, meta: OrderMeta) {
 
 export function OrdersPage() {
   const { clientMatchesActiveIndustry, activeIndustry, activeIndustryTypeId } = useIndustryScope();
+  const { role } = useCurrentMembership();
+  const isRep = role === 'sales_representative';
   const isTextile = activeIndustry === 'textile';
 
   const [items, setItems] = useState<Order[]>([]);
@@ -239,15 +242,22 @@ export function OrdersPage() {
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
 
   async function load() {
+    if (!role) return;
     setLoading(true);
     setError(null);
     try {
+      // Sales reps use their own "/mine" endpoints; the plain list endpoints are manager-only.
+      const base = isRep ? '/orders/mine' : '/orders';
+      const collectionsUrl = isRep ? '/collections/mine' : '/collections';
+      const visitsUrl = isRep ? '/field-visits/mine' : '/field-visits';
+      const quotationsUrl = isRep ? '/quotations/mine' : '/quotations';
+      const requirementsUrl = isRep ? '/requirements/mine' : '/requirements';
       const [ordersRes, collectionsRes, visitsRes, quotationsRes, requirementsRes] = await Promise.all([
-        api<{ data: Order[] }>('/orders'),
-        api<{ data: CollectionRecord[] }>('/collections').catch(() => ({ data: [] })),
-        api<{ data: VisitRef[] }>('/field-visits').catch(() => ({ data: [] })),
-        api<{ data: ReadyQuotation[] }>('/quotations').catch(() => ({ data: [] })),
-        api<{ data: RequirementRef[] }>('/requirements').catch(() => ({ data: [] })),
+        api<{ data: Order[] }>(base),
+        api<{ data: CollectionRecord[] }>(collectionsUrl).catch(() => ({ data: [] })),
+        api<{ data: VisitRef[] }>(visitsUrl).catch(() => ({ data: [] })),
+        api<{ data: ReadyQuotation[] }>(quotationsUrl).catch(() => ({ data: [] })),
+        api<{ data: RequirementRef[] }>(requirementsUrl).catch(() => ({ data: [] })),
       ]);
       setItems(ordersRes.data ?? []);
       const byOrder: Record<string, number> = {};
@@ -276,7 +286,7 @@ export function OrdersPage() {
       setLoading(false);
     }
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [role]);
 
   // Amount payable = the larger of the order total and its Sent / Paid invoices (goods + extra shipment charges), in the order's own currency.
   function payableOf(order: Order): number {
@@ -605,7 +615,7 @@ export function OrdersPage() {
           <h2>Sales Orders</h2>
           <p>Track customer orders, payments and fulfilment.</p>
         </div>
-        <button className="quiet-button" type="button" onClick={() => void handleAddOrder()}>+ Create Manual Order</button>
+        {!isRep && <button className="quiet-button" type="button" onClick={() => void handleAddOrder()}>+ Create Manual Order</button>}
         </div>
 
       {addSuccess && <p className="success-message">{addSuccess}</p>}
@@ -714,7 +724,7 @@ export function OrdersPage() {
                       <div className="empty-state-icon">🧾</div>
                       <h3>No sales orders yet</h3>
                       <p>Once a quotation is accepted it will appear here automatically, or create one manually.</p>
-                      <button type="button" className="primary-action" onClick={() => void handleAddOrder()}>+ Create Manual Order</button>
+                      {!isRep && <button type="button" className="primary-action" onClick={() => void handleAddOrder()}>+ Create Manual Order</button>}
                     </div>
                   </td>
                 </tr>
@@ -772,8 +782,8 @@ export function OrdersPage() {
         const relatedVisit = selected.visit_id ? visitMap.get(selected.visit_id) : undefined;
         const quoteRef = /QT-[A-Za-z0-9-]+/.exec(selected.notes ?? '')?.[0];
         const canCancel = selected.status !== 'cancelled' && selected.status !== 'completed';
-        const showCancelButton = canCancel && !cancelOpen;
-          const showPayButton = selected.status !== 'cancelled' && balance > settleTolerance(selected) && !paymentOpen;
+        const showCancelButton = canCancel && !cancelOpen && !isRep;
+          const showPayButton = selected.status !== 'cancelled' && balance > settleTolerance(selected) && !paymentOpen && !isRep; 
         const showFooter = activeIndustry === 'trading' || selected.status === 'pending_approval' || showCancelButton || showPayButton;
 
         return (
@@ -1005,7 +1015,7 @@ export function OrdersPage() {
                       />
                     </div>
                   )}
-                  {selected.status === 'pending_approval' && (
+                  {selected.status === 'pending_approval' && !isRep && (  
                     <button type="button" className="primary-action" onClick={() => void submitApprove(selected)} disabled={approveSaving}>
                       {approveSaving ? 'Approving…' : 'Approve order'}
                     </button>

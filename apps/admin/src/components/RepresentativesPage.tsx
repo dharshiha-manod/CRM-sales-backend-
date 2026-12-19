@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useIndustryScope } from '../industry/useIndustryScope';
+import { useCurrentMembership } from '../auth/useCurrentMembership';
 import { targetTypesForIndustry, formatTargetValue, monthRange, customPeriodLabel, TARGET_TYPE_LABELS } from '../lib/targetTypes';
 import { KpiDetailModal } from './KpiDetailModal';
 import './MasterDataPages.css';
@@ -43,6 +44,8 @@ type RepEnquiry = { id: string; enquiry_number?: string | null; product_name?: s
 
 export function RepresentativesPage() {
   const { activeIndustry, activeIndustryTypeId, clientMatchesActiveIndustry, matchesActiveIndustry } = useIndustryScope();
+    const { role } = useCurrentMembership();
+  const isRep = role === 'sales_representative';
   const [items, setItems] = useState<Representative[]>([]);
   const [users, setUsers] = useState<OrganizationUser[]>([]);
   const [form, setForm] = useState<RepresentativeForm>(blank);
@@ -145,7 +148,7 @@ export function RepresentativesPage() {
       const query = new URLSearchParams(search.trim() ? { search: search.trim() } : {});
            const [representatives, organizationUsers, clients, visits, orders, collections, enquiries] = await Promise.all([
         api<{ data: Representative[] }>(`/sales-representatives?${query}`),
-        api<{ data: OrganizationUser[] }>('/users'),
+        api<{ data: OrganizationUser[] }>('/users').catch(() => ({ data: [] as OrganizationUser[] })),  
         api<{ data: RepClient[] }>('/clients').catch(() => ({ data: [] })),
         api<{ data: RepVisit[] }>('/field-visits').catch(() => ({ data: [] })),
         api<{ data: RepOrder[] }>('/orders').catch(() => ({ data: [] })),
@@ -177,7 +180,7 @@ export function RepresentativesPage() {
   const openEdit = (item: Representative) => { setEditing(item); setForm({ userId: item.user_id, employeeCode: item.employee_code, designation: item.designation ?? '', status: item.status }); setMessage(''); setModal(true); };
   async function view(id: string) {
     try {
-      const detail = (await api<{ data: Representative }>(`/sales-representatives/${id}`)).data;
+      const detail = isRep ? (items.find((item) => item.id === id) as Representative) : (await api<{ data: Representative }>(`/sales-representatives/${id}`)).data;
       setViewing(detail);
       const month = monthRange();
       setTargetDraft({ targetType: '', targetValue: '', periodStart: month.start, periodEnd: month.end });
@@ -271,7 +274,7 @@ export function RepresentativesPage() {
           <h2>Sales Representatives</h2>
           <p>Manage your sales team, assignments and field performance.</p>
         </div>
-        <button className="primary-action" type="button" onClick={openCreate}>+ Add Representative</button>
+        {!isRep && <button className="primary-action" type="button" onClick={openCreate}>+ Add Representative</button>}
       </div>
 
           <div className="kpi-grid rep-kpi-grid">
@@ -569,7 +572,7 @@ export function RepresentativesPage() {
                 <section className="rp-section">
                   <div className="rp-title-row">
                     <h4 className="rp-title">Targets · {monthRange().label}</h4>
-                    {!showTargetForm && <button type="button" className="rp-add-btn" onClick={() => { setShowTargetForm(true); setTargetMsg(null); }}>+ Add target</button>}
+                    {!isRep && !showTargetForm && <button type="button" className="rp-add-btn" onClick={() => { setShowTargetForm(true); setTargetMsg(null); }}>+ Add target</button>}
                   </div>
                   {targetMsg?.kind === 'ok' && <p className="rp-msg rp-msg--ok" role="status" style={{ margin: '0 0 .7rem' }}>{targetMsg.text}</p>}
 

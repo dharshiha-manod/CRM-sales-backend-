@@ -1,6 +1,7 @@
 // FILE: admin/src/components/UsersPage.tsx
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIndustryScope } from '../industry/useIndustryScope';
+import { useCurrentMembership } from '../auth/useCurrentMembership';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import './UsersPage.css';
@@ -12,6 +13,7 @@ type Membership = {
   roles?: Role | null;
   industry_types?: { id: string; code: string; name: string } | null;
 };
+type IndustryOption = { id: string; code: string; name: string };
 type Toast = { kind: 'success' | 'error'; text: string };
 type Dialog =
   | { type: 'create' }
@@ -19,17 +21,18 @@ type Dialog =
   | { type: 'password'; user: Membership }
   | { type: 'confirm'; action: 'deactivate' | 'delete'; user: Membership };
 
-const GLOBAL_ROLES = new Set(['super_admin', 'admin']);
+// Only the Super Admin is global. Admin, manager and sales rep each belong to exactly one industry.
+const GLOBAL_ROLES = new Set(['super_admin']);
 // The only roles the product supports, in display order, with a plain-English description.
 const ROLE_INFO: Record<string, string> = {
   super_admin: 'Full access to everything, including managing other admins.',
-  admin: 'Manages users, settings and all industries in the web admin.',
+  admin: 'Sees every module and manages users and settings, but only inside their own industry.',
   sales_manager: 'Uses the web admin for orders, targets and reports. Cannot manage users.',
-  sales_representative: 'Field work in the mobile app: leads, visits and orders. Locked to one industry.',
+  sales_representative: 'Field work: leads, visits and orders. Locked to one industry; sees only the modules enabled for the role.',
 };
 const ROLE_ORDER = Object.keys(ROLE_INFO);
 const PAGE_SIZE = 10;
-const emptyForm = { displayName: '', email: '', phone: '', password: '', confirmPassword: '', roleCode: 'sales_representative', status: 'active' };
+const emptyForm = { displayName: '', email: '', phone: '', password: '', confirmPassword: '', roleCode: 'sales_representative', status: 'active', industryTypeId: '' };
 
 const errorMessage = (error: unknown) => {
   const apiError = error as Error & { details?: { fieldErrors?: Record<string, string[]> } };
@@ -81,6 +84,8 @@ function Modal({ title, subtitle, onClose, children }: { title: string; subtitle
 
 export function UsersPage() {
   const { activeIndustryTypeId } = useIndustryScope();
+  const { isGlobal: iAmSuperAdmin } = useCurrentMembership();
+  const [industries, setIndustries] = useState<IndustryOption[]>([]);
   const [users, setUsers] = useState<Membership[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,6 +113,7 @@ export function UsersPage() {
       const query = activeIndustryTypeId ? `?industryTypeId=${activeIndustryTypeId}` : '';
       const [memberships, availableRoles] = await Promise.all([api<{ data: Membership[] }>(`/users${query}`), api<{ data: Role[] }>('/users/roles')]);
       setUsers(memberships.data);
+      api<{ data: IndustryOption[] }>('/industry-types?status=active').then((r) => setIndustries(r.data ?? [])).catch(() => undefined);
       setRoles(availableRoles.data.filter((r) => r.code in ROLE_INFO).sort((a, b) => ROLE_ORDER.indexOf(a.code) - ROLE_ORDER.indexOf(b.code)));
     } catch (error) { notify('error', errorMessage(error)); } finally { setLoading(false); }
   }, [activeIndustryTypeId, notify]);
@@ -142,26 +148,30 @@ export function UsersPage() {
   useEffect(() => { setPage(1); }, [search, roleFilter, statusFilter]);
 
   const closeDialog = useCallback(() => { setDialog(null); setFormError(''); setBusy(false); }, []);
-  const openCreate = () => { setForm(emptyForm); setShowPassword(false); setFormError(''); setDialog({ type: 'create' }); };
+  const openCreate = () => { setForm({ ...emptyForm, industryTypeId: activeIndustryTypeId ?? '' }); setShowPassword(false); setFormError(''); setDialog({ type: 'create' }); };
   const openEdit = (user: Membership) => {
-    setForm({ ...emptyForm, displayName: user.user_profiles?.display_name ?? '', email: user.email ?? '', phone: user.user_profiles?.phone ?? '', roleCode: user.roles?.code ?? 'sales_representative', status: user.status });
+    setForm({ ...emptyForm, displayName: user.user_profiles?.display_name ?? '', email: user.email ?? '', phone: user.user_profiles?.phone ?? '', roleCode: user.roles?.code ?? 'sales_representative', status: user.status, industryTypeId: user.industry_type_id ?? activeIndustryTypeId ?? '' });
     setFormError(''); setDialog({ type: 'edit', user });
   };
   const openPassword = (user: Membership) => { setNewPassword(''); setShowPassword(false); setCopied(false); setFormError(''); setDialog({ type: 'password', user }); };
 
   const roleIsGlobal = GLOBAL_ROLES.has(form.roleCode);
+  // Only the Super Admin can create another Super Admin.
+  const assignableRoles = roles.filter((r) => iAmSuperAdmin || r.code !== 'super_admin');
+  // Industry of the new/edited user: the Super Admin picks it; everyone else is fixed to their own industry.
+  const chosenIndustryId = iAmSuperAdmin ? (form.industryTypeId || activeIndustryTypeId || '') : (activeIndustryTypeId ?? '');
 
   async function submitCreate(event: FormEvent) {
     event.preventDefault();
     if (form.password !== form.confirmPassword) { setFormError('Passwords do not match.'); return; }
     const problem = passwordProblem(form.password);
     if (problem) { setFormError(problem); return; }
-    if (!roleIsGlobal && !activeIndustryTypeId) { setFormError('Select an Industry Type in the sidebar before creating a non-admin user.'); return; }
+    if (!roleIsGlobal && !chosenIndustryId) { setFormError('Select an industry for this user.'); return; }
     setBusy(true); setFormError('');
     try {
       await api('/users', { method: 'POST', body: JSON.stringify({
         displayName: form.displayName, email: form.email, phone: form.phone || null, password: form.password,
-        roleCode: form.roleCode, status: form.status, industryTypeId: roleIsGlobal ? null : activeIndustryTypeId,
+        roleCode: form.roleCode, status: form.status, industryTypeId: roleIsGlobal ? null : chosenIndustryId,
       }) });
       closeDialog(); notify('success', `${form.displayName} was added.`); await load();
     } catch (error) { setFormError(errorMessage(error)); setBusy(false); }
@@ -171,12 +181,12 @@ export function UsersPage() {
     event.preventDefault();
     if (dialog?.type !== 'edit') return;
     const user = dialog.user;
-    if (!roleIsGlobal && !user.industry_type_id && !activeIndustryTypeId) { setFormError('Select an Industry Type in the sidebar first.'); return; }
+    if (!roleIsGlobal && !chosenIndustryId) { setFormError('Select an industry for this user.'); return; }
     setBusy(true); setFormError('');
     try {
       await api(`/users/${user.id}`, { method: 'PUT', body: JSON.stringify({
         displayName: form.displayName, phone: form.phone || null, roleCode: form.roleCode, status: form.status,
-        industryTypeId: roleIsGlobal ? null : (user.industry_type_id ?? activeIndustryTypeId),
+        industryTypeId: roleIsGlobal ? null : chosenIndustryId,
       }) });
       closeDialog(); notify('success', 'Changes saved.'); await load();
     } catch (error) { setFormError(errorMessage(error)); setBusy(false); }
@@ -304,9 +314,21 @@ export function UsersPage() {
             <label><span className="um-label">Email address <b className="um-req">*</b></span><input required type="email" placeholder="name@company.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
             <label><span className="um-label">Phone number <i className="um-opt">Optional</i></span><input type="tel" placeholder="Mobile number" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
             <label><span className="um-label">Role <b className="um-req">*</b></span>
-              <select value={form.roleCode} onChange={(e) => setForm({ ...form, roleCode: e.target.value })}>{roles.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}</select>
+              <select value={form.roleCode} onChange={(e) => setForm({ ...form, roleCode: e.target.value })}>{assignableRoles.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}</select>
             </label>
-         
+            {!roleIsGlobal && (
+              <label><span className="um-label">Industry <b className="um-req">*</b></span>
+                {iAmSuperAdmin ? (
+                  <select required value={chosenIndustryId} onChange={(e) => setForm({ ...form, industryTypeId: e.target.value })}>
+                    <option value="">Select industry…</option>
+                    {industries.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                  </select>
+                ) : (
+                  <input disabled value={industries.find((i) => i.id === chosenIndustryId)?.name ?? 'Your industry'} />
+                )}
+              </label>
+            )}
+            <p className="um-hint um-span">{ROLE_INFO[form.roleCode]}</p>
             <label>
               <span className="um-label">Temporary password <b className="um-req">*</b>
                 <button type="button" className="um-link" onClick={() => { const p = generatePassword(); setForm({ ...form, password: p, confirmPassword: p }); setShowPassword(true); }}>Generate</button>
@@ -336,7 +358,19 @@ export function UsersPage() {
           <form className="um-form" onSubmit={submitEdit}>
             <label>Full name<input required minLength={2} value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} /></label>
             <label>Phone number<input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label>
-            <label>Role<select value={form.roleCode} disabled={isSelf(dialog.user)} onChange={(e) => setForm({ ...form, roleCode: e.target.value })}>{roles.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}</select></label>
+            <label>Role<select value={form.roleCode} disabled={isSelf(dialog.user)} onChange={(e) => setForm({ ...form, roleCode: e.target.value })}>{assignableRoles.map((r) => <option key={r.id} value={r.code}>{r.name}</option>)}</select></label>
+            {!roleIsGlobal && (
+              <label>Industry
+                {iAmSuperAdmin ? (
+                  <select required value={chosenIndustryId} onChange={(e) => setForm({ ...form, industryTypeId: e.target.value })}>
+                    <option value="">Select industry…</option>
+                    {industries.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+                  </select>
+                ) : (
+                  <input disabled value={industries.find((i) => i.id === chosenIndustryId)?.name ?? 'Your industry'} />
+                )}
+              </label>
+            )}
             <label>Status
               <select value={form.status} disabled={isSelf(dialog.user)} onChange={(e) => setForm({ ...form, status: e.target.value })}>
                 <option value="active">Active</option><option value="disabled">Deactivated</option>
